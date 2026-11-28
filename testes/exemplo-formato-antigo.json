@@ -1,0 +1,113 @@
+{
+ "title": "Minha dissertação",
+ "sample": true,
+ "parts": [
+  {
+   "id": "p1",
+   "name": "Introdução",
+   "desc": "Panorama da teoria literária e delimitação do problema."
+  },
+  {
+   "id": "p2",
+   "name": "Capítulo 1 — Fundamentação teórica",
+   "desc": "Estética da recepção e narratologia."
+  },
+  {
+   "id": "p3",
+   "name": "Capítulo 2 — Análise do corpus",
+   "desc": "Leitura de Virginia Woolf."
+  },
+  {
+   "id": "p4",
+   "name": "Conclusão",
+   "desc": ""
+  }
+ ],
+ "texts": [
+  {
+   "id": "t1",
+   "part": "p1",
+   "title": "Literary Theory: An Introduction",
+   "author": "Terry Eagleton",
+   "kind": "livro",
+   "year": "1983",
+   "status": "lido",
+   "prio": "alta",
+   "fich": true,
+   "cover": ""
+  },
+  {
+   "id": "t2",
+   "part": "p1",
+   "title": "Literary Theory: A Very Short Introduction",
+   "author": "Jonathan Culler",
+   "kind": "livro",
+   "year": "1997",
+   "status": "lido",
+   "prio": "média",
+   "fich": false,
+   "cover": ""
+  },
+  {
+   "id": "t3",
+   "part": "p2",
+   "title": "The Act of Reading: A Theory of Aesthetic Response",
+   "author": "Wolfgang Iser",
+   "kind": "livro",
+   "year": "1978",
+   "status": "lendo",
+   "prio": "alta",
+   "fich": false,
+   "cover": ""
+  },
+  {
+   "id": "t4",
+   "part": "p2",
+   "title": "Literary History as a Challenge to Literary Theory",
+   "author": "Hans Robert Jauss",
+   "kind": "artigo",
+   "year": "1970",
+   "status": "a ler",
+   "prio": "alta",
+   "fich": false,
+   "cover": "",
+   "venue": "New Literary History, v. 2, n. 1"
+  },
+  {
+   "id": "t5",
+   "part": "p2",
+   "title": "Narrative Discourse: An Essay in Method",
+   "author": "Gérard Genette",
+   "kind": "livro",
+   "year": "1980",
+   "status": "a ler",
+   "prio": "média",
+   "fich": false,
+   "cover": ""
+  },
+  {
+   "id": "t6",
+   "part": "p3",
+   "title": "Mrs Dalloway",
+   "author": "Virginia Woolf",
+   "kind": "livro",
+   "year": "1925",
+   "status": "lido",
+   "prio": "alta",
+   "fich": true,
+   "cover": ""
+  },
+  {
+   "id": "t7",
+   "part": "p3",
+   "title": "A Room of One's Own",
+   "author": "Virginia Woolf",
+   "kind": "livro",
+   "year": "1929",
+   "status": "lendo",
+   "prio": "média",
+   "fich": false,
+   "cover": ""
+  }
+ ]
+}
