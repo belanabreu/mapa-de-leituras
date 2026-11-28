@@ -24,7 +24,7 @@ let S = null;             // { trabalho, parts, texts }
 let acessos = [];         // e-mails com acesso de leitura (só para a dona)
 const coverUrls = new Map();  // caminho da capa -> link temporário
 let F = { q: '', st: '', pr: '', fi: '' };
-let saveMsg = '', lastLoad = 0, loginStep = null;
+let saveMsg = '', lastLoad = 0, loginStep = null, recuperando = false;
 
 const canEdit = () => role === 'dona';
 
@@ -39,6 +39,10 @@ function errText(e) {
   const m = String(e && (e.message || e.error_description || e) || '');
   if (/rate|too many|security purposes/i.test(m)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
   if (/não tem acesso/i.test(m)) return 'Este e-mail não tem acesso ao Mapa de leituras.';
+  if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+  if (/email not confirmed/i.test(m)) return 'Este e-mail ainda não foi confirmado. No Supabase, crie a conta marcando “Auto Confirm User”.';
+  if (/should be different/i.test(m)) return 'A nova senha precisa ser diferente da anterior.';
+  if (/password.*(at least|characters|weak)/i.test(m)) return 'Senha fraca: use pelo menos 8 caracteres.';
   if (/expired|invalid.*(otp|token)|token.*(expired|invalid)/i.test(m)) return 'Código inválido ou vencido. Peça um novo.';
   if (/fetch|network|Failed to/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   return m || 'Algo deu errado.';
@@ -179,7 +183,7 @@ function configView() {
     <p>Pessoas desta lista podem entrar no site com o próprio e-mail e ver tudo, sem poder mudar nada.</p>
     ${acessos.length ? `<ul class="people">${acessos.map(e => `<li><span>${esc(e)}</span><button class="btn ghost danger" data-rm="${esc(e)}">Remover</button></li>`).join('')}</ul>` : '<p><em>Ninguém além de você tem acesso.</em></p>'}
     <form class="rowf" id="addform"><input id="addemail" type="email" required placeholder="email.da.orientadora@exemplo.com" aria-label="E-mail para dar acesso de leitura" autocomplete="off"><button class="btn pri" type="submit">Dar acesso de leitura</button></form>
-    <p>Depois, envie a ela o endereço do site:</p>
+    <p>Para a pessoa conseguir entrar, crie também uma conta para ela no Supabase, com uma senha (veja o GUIA, parte B). Depois, envie a ela o endereço do site e a senha:</p>
     <div class="rowf"><div class="siteurl" style="flex:1 1 220px">${esc(site)}</div><button class="btn" data-a="copiar">Copiar endereço</button></div>
   </section>
   <section class="panel"><h2>Backup</h2>
@@ -194,20 +198,29 @@ function configView() {
 }
 
 function loginView() {
-  const step = loginStep;
   let inner;
-  if (!step) {
-    inner = `<p>Digite seu e-mail. Vamos enviar um link e um código para você entrar, sem senha.</p>
+  if (loginStep === 'esqueci') {
+    inner = `<p>Digite seu e-mail. Vamos enviar um link para você criar uma senha nova.</p>
       <label>E-mail<input id="lemail" type="email" autocomplete="email" required></label>
-      <button class="btn pri" type="submit">Enviar link de acesso</button>`;
+      <button class="btn pri" type="submit">Enviar link</button>
+      <button class="btn ghost" type="button" data-a="voltar">Voltar</button>`;
+  } else if (loginStep === 'enviado') {
+    inner = `<p class="okmsg">Pronto! Se este e-mail tiver uma conta, chegará um link em alguns minutos (olhe também o spam).</p>
+      <p>Abra o link <strong>neste mesmo navegador</strong> para criar a senha nova.</p>
+      <button class="btn ghost" type="button" data-a="voltar">Voltar</button>`;
   } else {
-    inner = `<p class="okmsg">Enviamos um e-mail para <strong>${esc(step.email)}</strong>.</p>
-      <p>Clique no link do e-mail <strong>ou</strong> digite aqui o código que veio nele:</p>
-      <label>Código<input id="lcode" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+    inner = `<label>E-mail<input id="lemail" type="email" autocomplete="username" required></label>
+      <label>Senha<input id="lsenha" type="password" autocomplete="current-password" required></label>
       <button class="btn pri" type="submit">Entrar</button>
-      <button class="btn ghost" type="button" data-a="voltar">Usar outro e-mail ou reenviar</button>`;
+      <button class="btn ghost" type="button" data-a="esqueci">Esqueci minha senha</button>`;
   }
   return `<div class="login"><form class="loginbox" id="loginform"><div><div class="kicker" style="color:var(--mut)">Acesso restrito</div><h1>Mapa de leituras</h1></div>${inner}<p class="err" id="lerr" role="alert"></p></form></div>`;
+}
+function novaSenhaView() {
+  return `<div class="login"><form class="loginbox" id="senhaform"><div><div class="kicker" style="color:var(--mut)">${esc(user.email)}</div><h1>Criar nova senha</h1></div>
+    <label>Nova senha (mínimo 8 caracteres)<input id="ns1" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Repita a nova senha<input id="ns2" type="password" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn pri" type="submit">Salvar nova senha</button><p class="err" id="lerr" role="alert"></p></form></div>`;
 }
 
 function semAcessoView() {
@@ -220,6 +233,7 @@ function setupView(msg) {
 const curPart = () => S && S.parts.find(p => p.id === location.hash.slice(1));
 function render() {
   if (!user) { app.innerHTML = loginView(); bindLogin(); return; }
+  if (recuperando) { app.innerHTML = novaSenhaView(); bindNovaSenha(); return; }
   if (!S) { app.innerHTML = semAcessoView(); return; }
   if (location.hash === '#config' && canEdit()) { app.innerHTML = configView(); bindConfig(); return; }
   const p = curPart();
@@ -236,20 +250,32 @@ function bindLogin() {
   const f = $('loginform'), err = $('lerr');
   f.onsubmit = async e => {
     e.preventDefault(); err.textContent = '';
-    const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    const btn = f.querySelector('[type=submit]'); if (!btn) return; btn.disabled = true;
     try {
-      if (!loginStep) {
-        const email = $('lemail').value.trim().toLowerCase();
-        await q(sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
-        loginStep = { email }; render(); $('lcode').focus();
+      const email = $('lemail').value.trim().toLowerCase();
+      if (loginStep === 'esqueci') {
+        await q(sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '?recuperar=1' }));
+        loginStep = 'enviado'; render();
       } else {
-        const token = $('lcode').value.replace(/\D/g, '');
-        await q(sb.auth.verifyOtp({ email: loginStep.email, token, type: 'email' }));
+        await q(sb.auth.signInWithPassword({ email, password: $('lsenha').value }));
         // onAuthStateChange cuida do resto
       }
     } catch (x) { err.textContent = errText(x); btn.disabled = false; }
   };
-  if (!loginStep) $('lemail').focus();
+  const em = $('lemail'); if (em) em.focus();
+}
+function bindNovaSenha() {
+  const f = $('senhaform'), err = $('lerr');
+  f.onsubmit = async e => {
+    e.preventDefault(); err.textContent = '';
+    const a = $('ns1').value, b = $('ns2').value;
+    if (a.length < 8) { err.textContent = 'Use pelo menos 8 caracteres.'; return; }
+    if (a !== b) { err.textContent = 'As duas senhas não são iguais.'; return; }
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    try { await q(sb.auth.updateUser({ password: a })); recuperando = false; render(); toast('Senha nova salva.'); }
+    catch (x) { err.textContent = errText(x); btn.disabled = false; }
+  };
+  $('ns1').focus();
 }
 
 // ---------------------------------------------------------------- configurações
@@ -474,6 +500,7 @@ app.addEventListener('click', async e => {
   const k = a.dataset.a;
   if (k === 'sair') { await sb.auth.signOut(); return; }
   if (k === 'voltar') { loginStep = null; render(); return; }
+  if (k === 'esqueci') { loginStep = 'esqueci'; render(); return; }
   if (!canEdit()) return;
   if (k === 'newpart') openPart();
   else if (k === 'editpart') openPart(curPart());
@@ -503,7 +530,7 @@ async function entrar(session) {
   const novo = session?.user || null;
   if (entrar.feito && (novo && novo.id) === (user && user.id)) return;
   entrar.feito = true; user = novo; S = null; role = null; coverUrls.clear();
-  if (!user) { loginStep = null; render(); return; }
+  if (!user) { loginStep = null; recuperando = false; render(); return; }
   app.innerHTML = '<div class="band"><div class="wrap"><p class="loading">Carregando seu mapa…</p></div></div>';
   try { await carregar(); } catch (e) { console.error(e); app.innerHTML = setupView('Não foi possível carregar os dados: ' + esc(errText(e))); return; }
   render();
@@ -515,15 +542,21 @@ async function iniciar() {
   }
   if (!window.supabase) { app.innerHTML = setupView('Não foi possível carregar a biblioteca do Supabase.'); return; }
   sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  const params = new URLSearchParams(location.search);
   const { data } = await sb.auth.getSession();
-  // remove o código de login do endereço depois de usado
-  if (/[?&](code|error)=/.test(location.search)) {
-    const err = new URLSearchParams(location.search).get('error_description');
+  // veio do link "Esqueci minha senha"?
+  if (params.has('recuperar') && data.session) recuperando = true;
+  // remove o código do link do endereço depois de usado
+  if (location.search) {
+    const err = params.get('error_description');
     history.replaceState(null, '', location.pathname + location.hash);
-    if (err && !data.session) toast('O link de acesso não funcionou (' + err + '). Peça um novo ou use o código.', 8000);
+    if (err && !data.session) toast('O link não funcionou (' + err + '). Peça um novo em “Esqueci minha senha”, neste mesmo navegador.', 9000);
   }
   await entrar(data.session);
-  sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => entrar(session), 0); });
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY' && session) recuperando = true;
+    setTimeout(async () => { await entrar(session); if (recuperando && user) render(); }, 0);
+  });
 }
 iniciar();
 })();

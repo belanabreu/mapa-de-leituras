@@ -63,7 +63,7 @@ class B {
   }
 }
 
-let cb = () => {}, pending = null;
+let cb = () => {};
 const sessionOf = u => u ? { user: u, access_token: 'x' } : null;
 const client = {
   from: t => new B(t),
@@ -87,15 +87,17 @@ const client = {
   auth: {
     async getSession() { return { data: { session: sessionOf(getUser()) }, error: null }; },
     onAuthStateChange(f) { cb = f; setTimeout(() => f('INITIAL_SESSION', sessionOf(getUser())), 0); return { data: { subscription: { unsubscribe() {} } } }; },
-    async signInWithOtp({ email }) {
-      const db = load();
-      if (!DONAS.includes(email) && !db.acessos.some(a => a.email === email) && email !== 'eve@exemplo.com') return err('Este e-mail não tem acesso ao Mapa de leituras.');
-      pending = email; return { data: {}, error: null };
-    },
-    async verifyOtp({ email, token }) {
-      if (email !== pending || token !== '123456') return err('Token has expired or is invalid');
+    async signInWithPassword({ email, password }) {
+      const senhas = JSON.parse(localStorage.getItem('mock-senhas') || '{}');
+      if ((senhas[email] || 'senha1234') !== password || !['ana@exemplo.com','ori@exemplo.com','eve@exemplo.com'].includes(email)) return err('Invalid login credentials');
       const u = { id: idOf(email), email }; localStorage.setItem('mock-user', JSON.stringify(u));
       setTimeout(() => cb('SIGNED_IN', sessionOf(u)), 0); return { data: { session: sessionOf(u) }, error: null };
+    },
+    async resetPasswordForEmail(email, opts) { window.__reset = [email, opts && opts.redirectTo]; return { data: {}, error: null }; },
+    async updateUser({ password }) {
+      const u = getUser(); if (!u) return err('not logged');
+      const senhas = JSON.parse(localStorage.getItem('mock-senhas') || '{}'); senhas[u.email] = password;
+      localStorage.setItem('mock-senhas', JSON.stringify(senhas)); return { data: { user: u }, error: null };
     },
     async signOut() { localStorage.removeItem('mock-user'); setTimeout(() => cb('SIGNED_OUT', null), 0); return { error: null }; }
   },

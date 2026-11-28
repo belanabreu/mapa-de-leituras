@@ -31,11 +31,9 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   page.on('console', m => { if (m.type() === 'error') erros.push(m.text()); });
   const txt = () => page.locator('#app').innerText();
 
-  async function login(email) {
+  async function login(email, senha = 'senha1234') {
     await page.goto(URL);
-    await page.fill('#lemail', email); await page.click('#loginform [type=submit]');
-    await page.waitForSelector('#lcode');
-    await page.fill('#lcode', '123456'); await page.click('#loginform [type=submit]');
+    await page.fill('#lemail', email); await page.fill('#lsenha', senha); await page.click('#loginform [type=submit]');
   }
   async function sair() { await page.goto(URL + 'testes/exemplo-formato-antigo.json'); await page.evaluate(() => localStorage.removeItem('mock-user')); }
 
@@ -44,11 +42,16 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   await page.waitForSelector('#loginform');
   ok(/Acesso restrito/.test(await txt()), 'sem login aparece só a tela de entrar');
 
-  // 2. Código errado
-  await page.fill('#lemail', 'ana@exemplo.com'); await page.click('#loginform [type=submit]');
-  await page.fill('#lcode', '000000'); await page.click('#loginform [type=submit]');
+  // 2. Senha errada
+  await page.fill('#lemail', 'ana@exemplo.com'); await page.fill('#lsenha', 'errada'); await page.click('#loginform [type=submit]');
   await page.waitForFunction(() => document.getElementById('lerr').textContent);
-  ok(/Código inválido/.test(await page.textContent('#lerr')), 'código errado mostra aviso em português');
+  ok(/E-mail ou senha incorretos/.test(await page.textContent('#lerr')), 'senha errada mostra aviso em português');
+
+  // 2b. Esqueci minha senha
+  await page.click('[data-a=esqueci]'); await page.fill('#lemail', 'ana@exemplo.com'); await page.click('#loginform [type=submit]');
+  await page.waitForSelector('text=neste mesmo navegador');
+  ok(/\?recuperar=1$/.test((await page.evaluate(() => window.__reset))[1]), 'esqueci a senha envia link de volta ao site');
+  await page.click('[data-a=voltar]'); await page.waitForSelector('#lsenha');
 
   // 3. Dona entra e o site começa vazio
   await login('ana@exemplo.com');
@@ -172,10 +175,18 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   await page.click('[data-a=sair]'); await page.waitForSelector('#loginform');
   ok(true, 'botão sair volta para o login');
 
-  // 16. E-mail não autorizado é barrado já no envio do link
-  await page.fill('#lemail', 'zzz@exemplo.com'); await page.click('#loginform [type=submit]');
-  await page.waitForFunction(() => document.getElementById('lerr').textContent);
-  ok(/não tem acesso/.test(await page.textContent('#lerr')), 'e-mail não autorizado recebe aviso');
+  // 16. Voltando do link "esqueci minha senha": cria senha nova e entra com ela
+  await login('ana@exemplo.com'); await page.waitForSelector('.shelf');
+  await page.goto(URL + '?recuperar=1&code=abc'); await page.waitForSelector('#senhaform');
+  ok(await page.evaluate(() => location.search === ''), 'código do link some do endereço');
+  await page.fill('#ns1', 'nova-senha-1'); await page.fill('#ns2', 'outra-coisa'); await page.click('#senhaform [type=submit]');
+  ok(/não são iguais/.test(await page.textContent('#lerr')), 'senhas diferentes são recusadas');
+  await page.fill('#ns2', 'nova-senha-1'); await page.click('#senhaform [type=submit]');
+  await page.waitForSelector('.shelf');
+  await sair(); await login('ana@exemplo.com', 'nova-senha-1'); await page.waitForSelector('.shelf');
+  ok(true, 'nova senha funciona');
+  await page.evaluate(() => localStorage.removeItem('mock-senhas'));
+  await sair(); await page.goto(URL); await page.waitForSelector('#loginform');
 
   // 17. Dona remove o acesso
   await login('ana@exemplo.com'); await page.waitForSelector('.shelf');

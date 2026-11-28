@@ -235,7 +235,8 @@ create policy capas_excluir on storage.objects for delete to authenticated
   using (bucket_id = 'capas' and public.e_dona(public.pasta_trabalho(name)));
 
 -- ---------------------------------------------------------------------
--- Barreira de cadastro (opcional, recomendada):
+-- Barreira de cadastro (opcional; com login por senha basta desligar
+-- "Allow new users to sign up" em Authentication — veja o GUIA, passo A5):
 -- só criam conta os e-mails da lista de donas ou com acesso de leitura.
 -- Para ligar: Authentication → Hooks → "Before User Created" →
 --   tipo "Postgres" → função  public.barreira_cadastro
