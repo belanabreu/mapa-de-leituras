@@ -13,6 +13,17 @@ const BUCKET = 'capas', URL_TTL = 6 * 3600;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return CLOTH[h % CLOTH.length]; };
 const prioRank = p => PR.indexOf(p);
+const linkSeguro = u => /^https?:\/\/\S+$/i.test(u || '') ? u : '';
+// aceita "www.site.com" e completa com https://; devolve null se não for um endereço válido
+function normalizarLink(v) {
+  v = String(v || '').trim(); if (!v) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v.replace(/^\/+/, '');
+  try {
+    const u = new URL(v);
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /\s/.test(v) || v.length > 2000) return null;
+    return v;
+  } catch { return null; }
+}
 const $ = id => document.getElementById(id);
 const app = $('app'), dlg = $('dlg'), form = $('form');
 
@@ -55,9 +66,9 @@ async function salvar(fn) {
 }
 
 const fromRow = r => ({ id: r.id, part: r.parte, title: r.titulo, author: r.autor, kind: r.tipo, year: r.ano,
-  venue: r.veiculo, status: r.status, prio: r.prioridade, fich: r.fichado, cover: r.capa });
+  venue: r.veiculo, link: r.link || '', status: r.status, prio: r.prioridade, fich: r.fichado, cover: r.capa });
 const toRow = t => ({ parte: t.part, titulo: t.title, autor: t.author, tipo: t.kind, ano: t.year,
-  veiculo: t.venue, status: t.status, prioridade: t.prio, fichado: !!t.fich, capa: t.cover || '' });
+  veiculo: t.venue, link: t.link || '', status: t.status, prioridade: t.prio, fichado: !!t.fich, capa: t.cover || '' });
 const partFromRow = r => ({ id: r.id, name: r.nome, desc: r.descricao, pos: r.posicao });
 
 // ---------------------------------------------------------------- capas
@@ -198,7 +209,7 @@ function card(t) {
   const ctl = canEdit()
     ? `<div class="ctl"><label>Leitura${sel(ST, t.status, 'status', 'Leitura')}</label><label>Prioridade${sel(PR, t.prio, 'prio', 'Prioridade')}</label><label class="chk"><input type="checkbox" data-f="fich" data-id="${esc(t.id)}"${t.fich ? ' checked' : ''}> Já está fichado</label></div><button class="btn ghost editlink" data-edit="${esc(t.id)}">Editar detalhes e capa</button>`
     : '';
-  return `<article class="card">${cover(t)}<div><h3>${esc(t.title)}</h3><p class="who">${esc(t.author)}</p><div class="kind">${esc(t.kind)}${t.year ? ' · ' + esc(t.year) : ''}${t.venue ? ' · ' + esc(t.venue) : ''}</div><div class="tags"><span class="tag t-${stCls[t.status]}">${esc(t.status)}</span>${t.prio === 'alta' ? '<span class="tag t-alta">prioridade alta</span>' : `<span class="tag">prioridade ${esc(t.prio)}</span>`}${t.fich ? '<span class="tag t-fich">fichado</span>' : ''}</div></div>${ctl}</article>`;
+  return `<article class="card">${cover(t)}<div><h3>${esc(t.title)}</h3><p class="who">${esc(t.author)}</p><div class="kind">${esc(t.kind)}${t.year ? ' · ' + esc(t.year) : ''}${t.venue ? ' · ' + esc(t.venue) : ''}</div><div class="tags"><span class="tag t-${stCls[t.status]}">${esc(t.status)}</span>${t.prio === 'alta' ? '<span class="tag t-alta">prioridade alta</span>' : `<span class="tag">prioridade ${esc(t.prio)}</span>`}${t.fich ? '<span class="tag t-fich">fichado</span>' : ''}</div>${linkSeguro(t.link) ? `<a class="linkout" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir link ↗</a>` : ''}</div>${ctl}</article>`;
 }
 
 function configView() {
@@ -322,7 +333,7 @@ function bindConfig() {
 let pendingCover = null, uploadedNow = [];
 function openText(t, partId) {
   const isNew = !t;
-  t = t || { id: null, part: partId, title: '', author: '', kind: 'livro', year: '', status: 'a ler', prio: 'média', fich: false, cover: '', venue: '' };
+  t = t || { id: null, part: partId, title: '', author: '', kind: 'livro', year: '', status: 'a ler', prio: 'média', fich: false, cover: '', venue: '', link: '' };
   pendingCover = t.cover || ''; uploadedNow = [];
   const o = (arr, v) => arr.map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('');
   form.innerHTML = `<h2>${isNew ? 'Novo texto' : 'Editar texto'}</h2>
@@ -330,6 +341,7 @@ function openText(t, partId) {
   <label>Autor(a)<input name="author" maxlength="1000" value="${esc(t.author)}" placeholder="Ex.: Virginia Woolf"></label>
   <div class="two"><label>Tipo<select name="kind">${o(KD, t.kind)}</select></label><label>Ano<input name="year" maxlength="20" inputmode="numeric" value="${esc(t.year)}"></label></div>
   <label>Periódico, editora ou coletânea (opcional)<input name="venue" maxlength="1000" value="${esc(t.venue || '')}"></label>
+  <label>Link: onde encontrar o texto (opcional)<input name="link" inputmode="url" autocomplete="off" maxlength="2000" placeholder="https://… (artigo, PDF, livraria, biblioteca)" value="${esc(t.link || '')}"><span class="err" id="linkerr" role="alert"></span></label>
   <div class="two"><label>Leitura<select name="status">${o(ST, t.status)}</select></label><label>Prioridade<select name="prio">${o(PR, t.prio)}</select></label></div>
   <label class="chk" style="color:var(--ink)"><input type="checkbox" name="fich"${t.fich ? ' checked' : ''}> Já está fichado</label>
   <label>Parte do trabalho<select name="part">${S.parts.map(p => `<option value="${esc(p.id)}"${p.id === t.part ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
@@ -398,8 +410,9 @@ function openText(t, partId) {
   };
   form.onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(form);
-    const n = { ...t, title: fd.get('title').trim(), author: fd.get('author').trim(), kind: fd.get('kind'), year: fd.get('year').trim(), venue: fd.get('venue').trim(), status: fd.get('status'), prio: fd.get('prio'), fich: !!fd.get('fich'), part: fd.get('part'), cover: pendingCover };
+    const n = { ...t, title: fd.get('title').trim(), author: fd.get('author').trim(), kind: fd.get('kind'), year: fd.get('year').trim(), venue: fd.get('venue').trim(), link: normalizarLink(fd.get('link')), status: fd.get('status'), prio: fd.get('prio'), fich: !!fd.get('fich'), part: fd.get('part'), cover: pendingCover };
     if (!n.title) return;
+    if (n.link === null) { $('linkerr').textContent = 'Esse link não parece um endereço de site. Exemplo: https://www.scielo.br/…'; form.elements.link.focus(); return; }
     buscaSeq++; clearTimeout(buscaT);
     const antigas = [t.cover, ...uploadedNow].filter(p => p && p !== n.cover);
     uploadedNow = []; dlg.oncancel = null; dlg.close();
@@ -498,7 +511,7 @@ async function exportar(btn) {
       else if (t.cover) {
         try { const r = await fetch(coverUrls.get(t.cover)); if (!r.ok) throw 0; c = await blobToDataUrl(await r.blob()); } catch { falhas++; }
       }
-      texts.push({ id: t.id, part: t.part, title: t.title, author: t.author, kind: t.kind, year: t.year, venue: t.venue, status: t.status, prio: t.prio, fich: !!t.fich, cover: c });
+      texts.push({ id: t.id, part: t.part, title: t.title, author: t.author, kind: t.kind, year: t.year, venue: t.venue, link: t.link || '', status: t.status, prio: t.prio, fich: !!t.fich, cover: c });
     }
     const dados = { formato: 'mapa-de-leituras', versao: 1, exportado_em: new Date().toISOString(), title: S.trabalho.titulo,
       parts: S.parts.map(p => ({ id: p.id, name: p.name, desc: p.desc })), texts };
@@ -536,7 +549,7 @@ async function importar(d) {
       } else if (typeof t.cover === 'string' && /^https:\/\//.test(t.cover) && t.cover.length <= 500) capa = t.cover;
       else if (t.cover) semCapa++;
       textos.push({ parte_ref: String(t.part ?? ''), titulo: s(t.title, 1000).trim() || 'Sem título', autor: s(t.author, 1000), tipo: pick(t.kind, KD, 'outro'),
-        ano: s(t.year, 20), veiculo: s(t.venue, 1000), status: pick(t.status, ST, 'a ler'), prioridade: pick(t.prio, PR, 'média'), fichado: !!t.fich, capa });
+        ano: s(t.year, 20), veiculo: s(t.venue, 1000), link: linkSeguro(String(t.link || '').slice(0, 2000)), status: pick(t.status, ST, 'a ler'), prioridade: pick(t.prio, PR, 'média'), fichado: !!t.fich, capa });
     }
     const dados = { titulo: s(d.title, 300), partes: d.parts.map(p => ({ ref: String(p.id ?? ''), nome: s(p.name, 300), descricao: s(p.desc, 5000) })), textos };
     const antigas = S.texts.map(t => t.cover);

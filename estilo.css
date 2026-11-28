@@ -111,3 +111,4 @@ dialog::backdrop{background:rgba(20,10,15,.55)}
 .dlg p{margin:0}
 .toolbar select{flex:1 1 170px}
 .save:empty{display:none}
+.linkout{display:inline-flex;align-items:center;min-height:36px;margin-top:4px;font-weight:600;color:var(--ink);text-underline-offset:3px;overflow-wrap:anywhere}

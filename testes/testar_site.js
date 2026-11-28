@@ -90,13 +90,16 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
     await page.fill('[name=title]', o.title); await page.fill('[name=author]', o.author || '');
     if (o.kind) await page.selectOption('[name=kind]', o.kind);
     if (o.year) await page.fill('[name=year]', o.year);
+    if (o.link) await page.fill('[name=link]', o.link);
     if (o.status) await page.selectOption('[name=status]', o.status);
     if (o.prio) await page.selectOption('[name=prio]', o.prio);
     if (capa) { await page.setInputFiles('#cvfile', capa); await page.waitForSelector('text=Imagem pronta'); }
     await page.click('#form [type=submit]');
     await page.waitForSelector(`article h3:has-text("${o.title}")`);
   }
-  await addText({ title: 'Mrs Dalloway', author: 'Virginia Woolf', year: '1925', prio: 'alta' }, png);
+  await addText({ title: 'Mrs Dalloway', author: 'Virginia Woolf', year: '1925', prio: 'alta', link: 'www.exemplo.com/dalloway' }, png);
+  const lk = page.locator('article', { hasText: 'Mrs Dalloway' }).locator('a.linkout');
+  ok(await lk.getAttribute('href') === 'https://www.exemplo.com/dalloway' && await lk.getAttribute('target') === '_blank', 'link salvo (completa https://) e abre em nova aba');
   await addText({ title: 'Literary History as a Challenge', author: 'Hans Robert Jauss', kind: 'artigo', prio: 'baixa' });
   ok(!/Dalloway/.test(buscas.join()), 'enviar imagem própria cancela a busca automática');
   // capa buscada automaticamente
@@ -154,6 +157,9 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   await page.click('#cvbusca'); await page.waitForSelector('#cvmsg:has-text("Capa encontrada")');
   ok(await page.locator('#cvprev img').count() === 1, 'botão “Buscar capa na internet” busca de novo');
   await page.fill('[name=venue]', 'Hogarth Press');
+  await page.fill('[name=link]', 'javascript:alert(1)'); await page.click('#form [type=submit]');
+  ok(/não parece um endereço/.test(await page.textContent('#linkerr')) && await page.locator('dialog[open]').count() === 1, 'link inválido é recusado com aviso');
+  await page.fill('[name=link]', 'https://www.hogarth.co.uk/room');
   const introId = db.partes.find(p => p.nome === 'Introdução').id;
   await page.selectOption('[name=part]', introId); await page.click('#form [type=submit]');
   await page.waitForSelector('#sv:has-text("Salvo")');
@@ -190,6 +196,7 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   ok(B.parts.length === 3 && B.texts.length === 2 && B.title === 'Dissertação da Ana', 'backup tem partes, textos e título');
   ok(B.texts.some(t => /^data:image\/jpeg;base64,/.test(t.cover)), 'backup inclui a imagem da capa enviada');
   ok(B.texts.some(t => t.cover === 'https://books.google.com/capa-room.png?x=1'), 'backup guarda o link da capa da internet');
+  ok(B.texts.some(t => t.link === 'https://www.exemplo.com/dalloway'), 'backup guarda o link do texto');
 
   // 14. Leitora entra: vê tudo, não edita
   await sair(); await login('ori@exemplo.com');
@@ -200,6 +207,7 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   await page.waitForSelector('article');
   ok(await page.locator('article select, article input, [data-edit], [data-a=newtext]').count() === 0, 'ficha da leitora sem campos editáveis');
   ok(await page.locator('article .cv img').count() === 1, 'leitora vê a capa');
+  ok(await page.locator('article a.linkout').count() === 1, 'leitora vê o link');
   await page.goto(URL + '#config'); await page.waitForSelector('.shelf');
   ok(!/Configurações/.test(await page.locator('h1').innerText()), 'leitora não abre configurações');
   await page.screenshot({ path: path.join(OUT, '3-leitora.png'), fullPage: true });

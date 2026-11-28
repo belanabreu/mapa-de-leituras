@@ -48,6 +48,7 @@ create table if not exists public.textos (
              check (tipo in ('livro','artigo','capítulo','tese/dissertação','outro')),
   ano        text not null default '' check (char_length(ano) <= 20),
   veiculo    text not null default '' check (char_length(veiculo) <= 1000),
+  link       text not null default '' check (char_length(link) <= 2000 and (link = '' or link ~* '^https?://')),  -- onde encontrar o texto
   status     text not null default 'a ler' check (status in ('lido','lendo','a ler')),
   prioridade text not null default 'média' check (prioridade in ('alta','média','baixa')),
   fichado    boolean not null default false,
@@ -58,6 +59,9 @@ create table if not exists public.textos (
 );
 
 -- Pessoas com acesso "somente leitura" (por e-mail)
+-- para bancos criados antes do campo "link" existir
+alter table public.textos add column if not exists link text not null default '' check (char_length(link) <= 2000 and (link = '' or link ~* '^https?://'));
+
 create table if not exists public.acessos (
   trabalho  uuid not null references public.trabalhos(id) on delete cascade,
   email     text not null check (email = lower(email) and email like '%_@_%' and char_length(email) <= 320),
@@ -198,13 +202,14 @@ begin
   for x in select value from jsonb_array_elements(coalesce(dados -> 'textos', '[]'::jsonb)) loop
     alvo := (mapa ->> (x ->> 'parte_ref'))::uuid;
     continue when alvo is null;
-    insert into public.textos (trabalho, parte, titulo, autor, tipo, ano, veiculo, status, prioridade, fichado, capa)
+    insert into public.textos (trabalho, parte, titulo, autor, tipo, ano, veiculo, link, status, prioridade, fichado, capa)
     values (t, alvo,
             left(coalesce(nullif(trim(x ->> 'titulo'), ''), 'Sem título'), 1000),
             left(coalesce(x ->> 'autor', ''), 1000),
             coalesce(x ->> 'tipo', 'livro'),
             left(coalesce(x ->> 'ano', ''), 20),
             left(coalesce(x ->> 'veiculo', ''), 1000),
+            case when coalesce(x ->> 'link', '') ~* '^https?://' then left(x ->> 'link', 2000) else '' end,
             coalesce(x ->> 'status', 'a ler'),
             coalesce(x ->> 'prioridade', 'média'),
             coalesce((x ->> 'fichado')::boolean, false),

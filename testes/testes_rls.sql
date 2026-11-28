@@ -51,6 +51,9 @@ update public.textos set status = 'lido', fichado = true;
 select pg_temp.ok((select status = 'lido' and fichado from public.textos), 'dona muda status e fichamento');
 select pg_temp.barrado($$insert into public.trabalhos (titulo) values ('Segundo')$$, 'dona não cria segundo trabalho');
 select pg_temp.barrado($$update public.textos set status = 'inventado'$$, 'status inválido é recusado');
+update public.textos set link = 'https://www.scielo.br/artigo';
+select pg_temp.ok((select link = 'https://www.scielo.br/artigo' from public.textos), 'dona salva link do texto');
+select pg_temp.barrado($$update public.textos set link = 'javascript:alert(1)'$$, 'link perigoso (javascript:) é recusado pelo banco');
 select pg_temp.barrado($$select * from public.donas$$, 'ninguém lê a lista de donas pelo site');
 
 -- ---------- Estranha (sem acesso) ----------
@@ -129,12 +132,15 @@ select pg_temp.como('ana');
 select public.importar((select trab_ana from _ids), $j${
   "titulo": "Dissertação importada",
   "partes": [{"ref":"p1","nome":"Parte A","descricao":"desc"},{"ref":"p2","nome":"Parte B"}],
-  "textos": [{"parte_ref":"p2","titulo":"T1","autor":"X","status":"lendo","prioridade":"alta","fichado":true,"tipo":"artigo"},
+  "textos": [{"parte_ref":"p2","titulo":"T1","autor":"X","status":"lendo","prioridade":"alta","fichado":true,"tipo":"artigo","link":"https://doi.org/10.1/x"},
+             {"parte_ref":"p2","titulo":"T3","link":"javascript:alert(1)"},
              {"parte_ref":"p1","titulo":"T2"},
              {"parte_ref":"sumiu","titulo":"órfão"}]}$j$);
 select pg_temp.ok((select titulo = 'Dissertação importada' from public.trabalhos), 'importar troca o título');
 select pg_temp.ok((select string_agg(nome, ',' order by posicao) = 'Parte A,Parte B' from public.partes), 'importar recria partes na ordem');
-select pg_temp.ok((select count(*) = 2 from public.textos), 'importar recria textos (ignora órfão)');
+select pg_temp.ok((select count(*) = 3 from public.textos), 'importar recria textos (ignora órfão)');
+select pg_temp.ok((select link = 'https://doi.org/10.1/x' from public.textos where titulo = 'T1'), 'importar traz o link');
+select pg_temp.ok((select link = '' from public.textos where titulo = 'T3'), 'importar descarta link perigoso');
 select pg_temp.ok((select p.nome = 'Parte B' and t.status = 'lendo' and t.fichado from public.textos t join public.partes p on p.id = t.parte where t.titulo = 'T1'),
   'texto importado na parte certa');
 -- importação com erro no meio não muda nada
