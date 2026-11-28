@@ -4,6 +4,6 @@
 // quem protege os dados são as regras do banco (supabase.sql).
 // NUNCA coloque aqui a chave "secret" ou "service_role".
 window.MAPA_CONFIG = {
-  supabaseUrl: 'COLE-AQUI-O-ENDERECO-DO-PROJETO',  // ex.: https://abcdefgh.supabase.co
-  supabaseKey: 'COLE-AQUI-A-CHAVE-PUBLICA'         // ex.: sb_publishable_... ou eyJhbGciOi...
+  supabaseUrl: 'https://fzuqgsssgsvrsmdeurmc.supabase.co',  // ex.: https://abcdefgh.supabase.co
+  supabaseKey: 'sb_publishable_8A7aTCSUULPL3-KUxQo-uA_0zThn99r'   // ex.: sb_publishable_... ou eyJhbGciOi...
 };
