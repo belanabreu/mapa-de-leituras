@@ -39,10 +39,12 @@ grant execute on all functions in schema pg_temp to authenticated;
 -- ---------- Dona cria o trabalho, partes e textos ----------
 select pg_temp.como('ana');
 select pg_temp.ok(public.posso_criar_trabalho(), 'dona pode criar trabalho');
-insert into public.trabalhos (titulo) values ('Dissertação da Ana');
+insert into public.trabalhos (titulo) values ('Dissertação da Ana') returning id \gset
+select pg_temp.ok(true, 'dona cria trabalho e recebe o registro de volta (como o site faz)');
 select pg_temp.ok((select count(*) = 1 from public.trabalhos), 'dona vê o próprio trabalho');
 insert into public.partes (trabalho, nome, posicao) select id, 'Introdução', 0 from public.trabalhos;
-insert into public.partes (trabalho, nome, posicao) select id, 'Capítulo 1', 1 from public.trabalhos;
+insert into public.partes (trabalho, nome, posicao) select id, 'Capítulo 1', 1 from public.trabalhos returning id \gset
+select pg_temp.ok(true, 'dona cria parte e recebe o registro de volta');
 insert into public.textos (trabalho, parte, titulo, autor)
   select p.trabalho, p.id, 'Mrs Dalloway', 'Virginia Woolf' from public.partes p where nome = 'Introdução';
 update public.textos set status = 'lido', fichado = true;
@@ -87,7 +89,7 @@ select pg_temp.barrado($$select public.importar((select id from public.trabalhos
 
 -- ---------- Outra dona: trabalhos ficam separados ----------
 select pg_temp.como('bia');
-insert into public.trabalhos (titulo) values ('Tese da Bia');
+insert into public.trabalhos (titulo) values ('Tese da Bia') returning id \gset
 select pg_temp.ok((select count(*) = 1 and min(titulo) = 'Tese da Bia' from public.trabalhos), 'outra dona só vê o próprio trabalho');
 select pg_temp.ok((select count(*) = 0 from public.partes), 'outra dona não vê partes da Ana');
 select pg_temp.barrado(

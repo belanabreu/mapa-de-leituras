@@ -126,7 +126,9 @@ drop policy if exists trabalhos_ler     on public.trabalhos;
 drop policy if exists trabalhos_criar   on public.trabalhos;
 drop policy if exists trabalhos_mudar   on public.trabalhos;
 drop policy if exists trabalhos_excluir on public.trabalhos;
-create policy trabalhos_ler     on public.trabalhos for select to authenticated using (public.pode_ler(id));
+-- (dona = auth.uid() vem primeiro para a dona enxergar o trabalho no mesmo instante em que o cria)
+create policy trabalhos_ler     on public.trabalhos for select to authenticated
+  using (dona = auth.uid() or public.pode_ler(id));
 create policy trabalhos_criar   on public.trabalhos for insert to authenticated
   with check (dona = auth.uid() and public.posso_criar_trabalho());
 create policy trabalhos_mudar   on public.trabalhos for update to authenticated
