@@ -25,6 +25,16 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '', contentType: 'text/css' }));
+  // Serviços de capas falsos (Google Livros e Open Library)
+  const PIX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const buscas = [];
+  await ctx.route('https://www.googleapis.com/books/**', r => { const q = new (require('url').URL)(r.request().url()).searchParams.get('q'); buscas.push(q);
+    const items = /Room/.test(q) ? [{ volumeInfo: { imageLinks: { thumbnail: 'http://books.google.com/capa-room.png?x=1&edge=curl' } } }, { volumeInfo: { imageLinks: { thumbnail: 'http://books.google.com/capa-room-2.png' } } }] : [];
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify({ items }) }); });
+  await ctx.route('https://openlibrary.org/**', r => { const t = new (require('url').URL)(r.request().url()).searchParams.get('title');
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify({ docs: /Room/.test(t) ? [{ cover_i: 111 }] : [] }) }); });
+  await ctx.route('https://books.google.com/**', r => r.fulfill({ contentType: 'image/png', body: fs.readFileSync(path.join(OUT, 'capa-teste.png')) }));
+  await ctx.route('https://covers.openlibrary.org/**', r => r.fulfill({ contentType: 'image/png', body: PIX }));  // 1x1: deve ser descartada
   const page = await ctx.newPage();
   const erros = [];
   page.on('pageerror', e => erros.push(e.message));
@@ -88,8 +98,25 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   }
   await addText({ title: 'Mrs Dalloway', author: 'Virginia Woolf', year: '1925', prio: 'alta' }, png);
   await addText({ title: 'Literary History as a Challenge', author: 'Hans Robert Jauss', kind: 'artigo', prio: 'baixa' });
-  await addText({ title: 'A Room of One’s Own', author: 'Virginia Woolf', status: 'lendo' });
-  ok(await page.locator('article .cv img').count() === 1, 'capa enviada aparece na ficha');
+  ok(!/Dalloway/.test(buscas.join()), 'enviar imagem própria cancela a busca automática');
+  // capa buscada automaticamente
+  await page.click('[data-a=newtext]');
+  await page.fill('[name=title]', 'A Room of One’s Own'); await page.fill('[name=author]', 'Virginia Woolf'); await page.selectOption('[name=status]', 'lendo');
+  await page.waitForSelector('#cvmsg:has-text("Capa encontrada (Google Livros, opção 1 de 3)")');
+  ok(await page.locator('#cvprev img').getAttribute('src') === 'https://books.google.com/capa-room.png?x=1', 'capa encontrada sozinha pelo título e autor');
+  await page.locator('dialog').screenshot({ path: path.join(OUT, '7-capa-encontrada.png') });
+  await page.click('#cvoutra'); await page.waitForSelector('#cvmsg:has-text("opção 2 de 3")');
+  ok(/capa-room-2/.test(await page.locator('#cvprev img').getAttribute('src')), '“Outra opção” mostra a próxima capa');
+  await page.click('#cvoutra'); await page.waitForSelector('#cvmsg:has-text("opção 1 de 2")');
+  ok(/capa-room\.png/.test(await page.locator('#cvprev img').getAttribute('src')), 'imagem vazia (1×1) da Open Library é descartada');
+  await page.click('#form [type=submit]');
+  await page.waitForSelector('article h3:has-text("A Room")');
+  ok(await page.locator('article .cv img').count() === 2, 'capas enviada e encontrada aparecem nas fichas');
+  // artigo sem capa na internet
+  await page.click('[data-a=newtext]'); await page.fill('[name=title]', 'Teste sem capa'); await page.fill('[name=author]', 'Ninguém');
+  await page.waitForSelector('#cvmsg:has-text("Não encontrei capa")');
+  ok(await page.locator('#cvprev img').count() === 0, 'sem resultado: fica a capa gerada');
+  await page.click('#cancel');
   const ordem = await page.locator('article h3').allInnerTexts();
   ok(ordem[0] === 'Mrs Dalloway' && ordem[2].startsWith('Literary'), 'fichas ordenadas por prioridade');
 
@@ -118,6 +145,14 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
 
   // 9. Editar texto e mover para outra parte
   await page.locator('article', { hasText: 'A Room' }).locator('[data-edit]').click();
+  ok(await page.locator('#cvprev img').count() === 1, 'editar mostra a capa salva');
+  await page.click('#cvdel');
+  ok(await page.locator('#cvprev img').count() === 0, 'remover imagem volta para a capa gerada');
+  await page.fill('[name=author]', 'Virginia Woolf ');
+  await page.waitForTimeout(1300);
+  ok(await page.locator('#cvprev img').count() === 0, 'depois de remover, não busca sozinha de novo');
+  await page.click('#cvbusca'); await page.waitForSelector('#cvmsg:has-text("Capa encontrada")');
+  ok(await page.locator('#cvprev img').count() === 1, 'botão “Buscar capa na internet” busca de novo');
   await page.fill('[name=venue]', 'Hogarth Press');
   const introId = db.partes.find(p => p.nome === 'Introdução').id;
   await page.selectOption('[name=part]', introId); await page.click('#form [type=submit]');
@@ -153,7 +188,8 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   const bk = path.join(OUT, 'backup.json'); await dl.saveAs(bk);
   const B = JSON.parse(fs.readFileSync(bk, 'utf8'));
   ok(B.parts.length === 3 && B.texts.length === 2 && B.title === 'Dissertação da Ana', 'backup tem partes, textos e título');
-  ok(B.texts.some(t => /^data:image\/jpeg;base64,/.test(t.cover)), 'backup inclui a imagem da capa');
+  ok(B.texts.some(t => /^data:image\/jpeg;base64,/.test(t.cover)), 'backup inclui a imagem da capa enviada');
+  ok(B.texts.some(t => t.cover === 'https://books.google.com/capa-room.png?x=1'), 'backup guarda o link da capa da internet');
 
   // 14. Leitora entra: vê tudo, não edita
   await sair(); await login('ori@exemplo.com');
@@ -217,7 +253,7 @@ function ok(c, msg) { if (!c) throw new Error('FALHOU: ' + msg); passou++; conso
   await page.waitForSelector('#toast:has-text("Backup importado")');
   await page.goto(URL + '#'); await page.waitForSelector('.shelf');
   ok((await page.locator('.shelf h3').allInnerTexts()).join('|') === 'Conclusão|Introdução|Capítulo 1', 'backup restaurado com a ordem certa');
-  ok(await page.locator('.shelf .cv img').count() === 1, 'capa restaurada do backup');
+  ok(await page.locator('.shelf .cv img').count() === 2, 'capas restauradas do backup (enviada e da internet)');
 
   // 20. Excluir parte com textos pede confirmação explicando
   await page.click('.shelf:has-text("Introdução")'); await page.waitForSelector('article');

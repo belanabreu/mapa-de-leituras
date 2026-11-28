@@ -63,16 +63,17 @@ const partFromRow = r => ({ id: r.id, name: r.nome, desc: r.descricao, pos: r.po
 // ---------------------------------------------------------------- capas
 function coverSrc(t) {
   const c = t.cover || '';
-  if (/^(blob:|data:image\/)/.test(c)) return c;   // pré-visualização local
+  if (/^(blob:|data:image\/|https:\/\/)/.test(c)) return c;   // pré-visualização local ou capa da internet
   return c ? coverUrls.get(c) || '' : '';
 }
 function cover(t, dot) {
   const u = coverSrc(t);
   const isArt = t.kind === 'artigo' && !u;
-  return `<div class="cv${isArt ? ' art' : ''}" style="background:${hue(t.title + t.author)}">${u ? `<img alt="" src="${esc(u)}">` : `<div class="ct">${esc(t.title)}</div><div class="ca">${esc(t.author)}</div>`}${dot ? `<span class="dot" style="background:var(--${stCls[t.status]})"></span>` : ''}</div>`;
+  // o título e o autor ficam por baixo da imagem: se ela não carregar, a capa gerada aparece
+  return `<div class="cv${isArt ? ' art' : ''}" style="background:${hue(t.title + t.author)}"><div class="ct">${esc(t.title)}</div><div class="ca">${esc(t.author)}</div>${u ? `<img alt="" referrerpolicy="no-referrer" src="${esc(u)}">` : ''}${dot ? `<span class="dot" style="background:var(--${stCls[t.status]})"></span>` : ''}</div>`;
 }
 async function assinarCapas(paths) {
-  const falta = [...new Set(paths.filter(p => p && !coverUrls.has(p)))];
+  const falta = [...new Set(paths.filter(p => p && !/^https?:/.test(p) && !coverUrls.has(p)))];
   if (!falta.length) return;
   try {
     const r = await q(sb.storage.from(BUCKET).createSignedUrls(falta, URL_TTL));
@@ -94,13 +95,38 @@ function shrink(file, w = 480) {
     im.src = url;
   });
 }
+// Procura capas no Google Livros e na Open Library (os dois ao mesmo tempo)
+async function buscarCapas(title, author) {
+  const out = [], add = (url, fonte) => { if (url && !out.some(x => x.url === url)) out.push({ url, fonte }); };
+  const sinal = () => (AbortSignal.timeout ? AbortSignal.timeout(9000) : undefined);
+  const key = (window.MAPA_CONFIG || {}).googleBooksKey;
+  const google = (async () => {
+    const qy = 'intitle:' + title + (author ? ' inauthor:' + author : '');
+    const ps = new URLSearchParams({ q: qy, maxResults: '12', printType: 'books' }); if (key) ps.set('key', key);
+    const r = await fetch('https://www.googleapis.com/books/v1/volumes?' + ps, { signal: sinal() });
+    if (!r.ok) return [];
+    return ((await r.json()).items || []).map(it => { const l = it.volumeInfo && it.volumeInfo.imageLinks; const u = l && (l.thumbnail || l.smallThumbnail); return u ? u.replace(/^http:/, 'https:').replace(/&edge=curl/, '') : null; }).filter(Boolean);
+  })().catch(() => []);
+  const ol = (async () => {
+    const ps = new URLSearchParams({ title, limit: '12', fields: 'cover_i' }); if (author) ps.set('author', author);
+    const r = await fetch('https://openlibrary.org/search.json?' + ps, { signal: sinal() });
+    if (!r.ok) return [];
+    return ((await r.json()).docs || []).filter(d => d.cover_i).map(d => `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg?default=false`);
+  })().catch(() => []);
+  const [g, o] = await Promise.all([google, ol]);
+  g.forEach(u => add(u, 'Google Livros')); o.forEach(u => add(u, 'Open Library'));
+  return out.filter(x => x.url.length <= 500);
+}
+// Confere se a imagem carrega e não é minúscula (alguns serviços devolvem 1×1 quando não há capa)
+const imagemOk = url => new Promise(res => { const im = new Image(); im.referrerPolicy = 'no-referrer'; const t = setTimeout(() => res(false), 8000); im.onload = () => { clearTimeout(t); res(im.naturalWidth > 20 && im.naturalHeight > 20); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; });
+
 async function enviarCapa(blob) {
   const path = `${S.trabalho.id}/${crypto.randomUUID()}.jpg`;
   await q(sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
   return path;
 }
 async function apagarCapas(paths) {
-  paths = paths.filter(p => p && !/^(blob:|data:)/.test(p));
+  paths = paths.filter(p => p && !/^(blob:|data:|https?:)/.test(p));
   if (!paths.length) return;
   try { await q(sb.storage.from(BUCKET).remove(paths)); } catch (e) { console.warn('remover capas', e); }
   paths.forEach(p => coverUrls.delete(p));
@@ -307,23 +333,60 @@ function openText(t, partId) {
   <div class="two"><label>Leitura<select name="status">${o(ST, t.status)}</select></label><label>Prioridade<select name="prio">${o(PR, t.prio)}</select></label></div>
   <label class="chk" style="color:var(--ink)"><input type="checkbox" name="fich"${t.fich ? ' checked' : ''}> Já está fichado</label>
   <label>Parte do trabalho<select name="part">${S.parts.map(p => `<option value="${esc(p.id)}"${p.id === t.part ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-  <div class="coverpick"><div id="cvprev">${cover({ ...t, cover: pendingCover })}</div><div style="display:grid;gap:8px"><label>Capa (foto ou imagem do livro/artigo)<input type="file" id="cvfile" accept="image/*"></label><span id="cvmsg" style="font-size:13px;color:var(--mut)">Sem imagem, a capa é gerada a partir do título.</span>${pendingCover ? '<button type="button" class="btn ghost" id="cvdel" style="justify-self:start">Remover imagem</button>' : ''}</div></div>
+  <div class="coverpick"><div id="cvprev">${cover({ ...t, cover: pendingCover })}</div><div style="display:grid;gap:8px"><span id="cvmsg" role="status" style="font-size:14px;color:var(--mut)">${pendingCover ? '' : 'Ao digitar o título e o autor, procuro a capa na internet.'}</span><div style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="btn" id="cvoutra" hidden>Outra opção</button><button type="button" class="btn" id="cvbusca">Buscar capa na internet</button><button type="button" class="btn ghost" id="cvdel"${pendingCover ? '' : ' hidden'}>Remover imagem</button></div><label>Ou envie uma foto/imagem sua<input type="file" id="cvfile" accept="image/*"></label></div></div>
   <div class="acts"><div>${isNew ? '' : '<button type="button" class="btn danger" id="del">Excluir texto</button>'}</div><div><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri" type="submit">Salvar</button></div></div>`;
   const prev = () => { const fd = new FormData(form); $('cvprev').innerHTML = cover({ title: fd.get('title') || 'Título', author: fd.get('author') || '', kind: fd.get('kind'), cover: pendingCover }); };
-  form.oninput = e => { if (['title', 'author', 'kind'].includes(e.target.name)) prev(); };
+  // ---- busca automática de capa
+  let sug = [], sugI = 0, capaAuto = false, naoBuscar = !!pendingCover, buscaSeq = 0, buscaT = null;
+  const msg = m => { $('cvmsg').textContent = m; };
+  const botoes = () => { $('cvoutra').hidden = !(capaAuto && sug.length > 1); $('cvdel').hidden = !pendingCover; };
+  async function mostrarSugestao(passo) {
+    const seq = buscaSeq;
+    for (let k = 0; k < sug.length; k++) {
+      sugI = (sugI + passo + sug.length) % sug.length; passo = 1;
+      msg('Carregando capa…');
+      if (await imagemOk(sug[sugI].url)) {
+        if (seq !== buscaSeq) return;
+        pendingCover = sug[sugI].url; capaAuto = true; prev(); botoes();
+        msg(`Capa encontrada (${sug[sugI].fonte}${sug.length > 1 ? `, opção ${sugI + 1} de ${sug.length}` : ''}). Não é essa? Use “Outra opção” ou “Remover imagem”.`);
+        return;
+      }
+      if (seq !== buscaSeq) return;
+      sug.splice(sugI, 1); sugI--; k--; if (!sug.length) break;
+    }
+    if (capaAuto) { pendingCover = ''; capaAuto = false; prev(); }
+    botoes(); msg(pendingCover ? 'Não encontrei outra capa na internet; mantive a imagem atual.' : 'Não encontrei capa para este título. Você pode enviar uma imagem sua.');
+  }
+  async function buscar() {
+    const fd = new FormData(form), title = String(fd.get('title') || '').trim(), author = String(fd.get('author') || '').trim();
+    if (title.length < 3) { msg('Digite o título para eu procurar a capa.'); return; }
+    const seq = ++buscaSeq; msg('Procurando capa na internet…');
+    const r = await buscarCapas(title, author);
+    if (seq !== buscaSeq) return;
+    sug = r; sugI = 0;
+    await mostrarSugestao(0);
+  }
+  const agendarBusca = () => { clearTimeout(buscaT); if (naoBuscar || (pendingCover && !capaAuto)) return; buscaT = setTimeout(() => { if (!naoBuscar && !(pendingCover && !capaAuto)) buscar(); }, 900); };
+  form.oninput = e => {
+    if (['title', 'author', 'kind'].includes(e.target.name)) prev();
+    if (['title', 'author'].includes(e.target.name)) agendarBusca();
+  };
+  $('cvbusca').onclick = () => { naoBuscar = false; clearTimeout(buscaT); buscar(); };
+  $('cvoutra').onclick = () => mostrarSugestao(1);
+  if (!isNew && !pendingCover && t.kind !== 'artigo') { naoBuscar = false; setTimeout(buscar, 0); }
   $('cvfile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     const m = $('cvmsg'), sub = form.querySelector('[type=submit]');
-    m.textContent = 'Enviando imagem…'; sub.disabled = true;
+    m.textContent = 'Enviando imagem…'; sub.disabled = true; naoBuscar = true; buscaSeq++; clearTimeout(buscaT);
     try {
       const blob = await shrink(f), path = await enviarCapa(blob);
       uploadedNow.push(path); coverUrls.set(path, URL.createObjectURL(blob));
-      pendingCover = path; m.textContent = 'Imagem pronta. Clique em Salvar.';
+      pendingCover = path; capaAuto = false; naoBuscar = true; buscaSeq++; clearTimeout(buscaT); botoes(); m.textContent = 'Imagem pronta. Clique em Salvar.';
     } catch (x) { console.error(x); m.textContent = 'Não consegui enviar essa imagem: ' + errText(x); }
     sub.disabled = false; prev();
   };
-  const cd = $('cvdel'); if (cd) cd.onclick = () => { pendingCover = ''; prev(); cd.remove(); };
-  const fechar = () => { apagarCapas(uploadedNow.filter(p => p !== t.cover)); uploadedNow = []; dlg.close(); };
+  $('cvdel').onclick = () => { pendingCover = ''; capaAuto = false; naoBuscar = true; buscaSeq++; clearTimeout(buscaT); prev(); botoes(); msg('Sem imagem: a capa é gerada a partir do título. Para procurar de novo, use “Buscar capa na internet”.'); };
+  const fechar = () => { buscaSeq++; clearTimeout(buscaT); apagarCapas(uploadedNow.filter(p => p !== t.cover)); uploadedNow = []; dlg.close(); };
   $('cancel').onclick = fechar;
   dlg.oncancel = () => { apagarCapas(uploadedNow.filter(p => p !== t.cover)); uploadedNow = []; };
   const del = $('del');
@@ -337,6 +400,7 @@ function openText(t, partId) {
     e.preventDefault(); const fd = new FormData(form);
     const n = { ...t, title: fd.get('title').trim(), author: fd.get('author').trim(), kind: fd.get('kind'), year: fd.get('year').trim(), venue: fd.get('venue').trim(), status: fd.get('status'), prio: fd.get('prio'), fich: !!fd.get('fich'), part: fd.get('part'), cover: pendingCover };
     if (!n.title) return;
+    buscaSeq++; clearTimeout(buscaT);
     const antigas = [t.cover, ...uploadedNow].filter(p => p && p !== n.cover);
     uploadedNow = []; dlg.oncancel = null; dlg.close();
     await salvar(async () => {
@@ -430,7 +494,8 @@ async function exportar(btn) {
     const texts = [];
     for (const t of S.texts) {
       let c = '';
-      if (t.cover) {
+      if (/^https:\/\//.test(t.cover || '')) c = t.cover;   // capa da internet: guarda o link
+      else if (t.cover) {
         try { const r = await fetch(coverUrls.get(t.cover)); if (!r.ok) throw 0; c = await blobToDataUrl(await r.blob()); } catch { falhas++; }
       }
       texts.push({ id: t.id, part: t.part, title: t.title, author: t.author, kind: t.kind, year: t.year, venue: t.venue, status: t.status, prio: t.prio, fich: !!t.fich, cover: c });
@@ -468,7 +533,8 @@ async function importar(d) {
       let capa = '';
       if (typeof t.cover === 'string' && /^data:image\//.test(t.cover)) {
         try { const b = await shrink(await (await fetch(t.cover)).blob()); capa = await enviarCapa(b); novas.push(capa); } catch (e) { console.warn(e); semCapa++; }
-      } else if (t.cover) semCapa++;
+      } else if (typeof t.cover === 'string' && /^https:\/\//.test(t.cover) && t.cover.length <= 500) capa = t.cover;
+      else if (t.cover) semCapa++;
       textos.push({ parte_ref: String(t.part ?? ''), titulo: s(t.title, 1000).trim() || 'Sem título', autor: s(t.author, 1000), tipo: pick(t.kind, KD, 'outro'),
         ano: s(t.year, 20), veiculo: s(t.venue, 1000), status: pick(t.status, ST, 'a ler'), prioridade: pick(t.prio, PR, 'média'), fichado: !!t.fich, capa });
     }
@@ -486,6 +552,7 @@ async function importar(d) {
 }
 
 // ---------------------------------------------------------------- eventos
+document.addEventListener('error', e => { const el = e.target; if (el && el.tagName === 'IMG' && el.closest('.cv')) el.remove(); }, true);
 app.addEventListener('click', async e => {
   const g = e.target.closest('[data-go]'); if (g) { location.hash = g.dataset.go; return; }
   const ed = e.target.closest('[data-edit]'); if (ed && canEdit()) { openText(S.texts.find(t => t.id === ed.dataset.edit)); return; }

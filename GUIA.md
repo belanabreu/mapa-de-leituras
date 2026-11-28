@@ -64,6 +64,15 @@ Cada aparelho continua conectado. Não é preciso entrar toda vez, e os dois mos
 Na tela de entrar, toque em **Esqueci minha senha**, digite o seu e-mail e abra o link que chegar **no mesmo navegador** em que você pediu. O site vai pedir uma senha nova.
 Se o e-mail não chegar (olhe o spam), há outro caminho: no Supabase, vá em **Authentication → Users**, clique no seu usuário e escolha **Send password recovery**, ou apague o usuário e crie de novo com o passo A4. Seus dados **não** se perdem, porque estão ligados ao trabalho e não à senha.
 
+### Capas
+Ao digitar o **título** e o **autor(a)** de um texto, o site procura a capa sozinho no **Google Livros** e na **Open Library**.
+- Se a capa não for a certa, clique em **Outra opção** para ver a próxima.
+- Se não quiser imagem, clique em **Remover imagem**. Fica a capa gerada com o título.
+- Também dá para enviar uma foto sua em **Ou envie uma foto/imagem sua**.
+- Para textos sem capa, abra **Editar detalhes e capa**: o site procura de novo. Se quiser, use o botão **Buscar capa na internet**.
+
+Artigos raramente têm capa na internet. Para eles, a capa gerada com o título é o normal.
+
 ---
 
 ## Parte B — Backup

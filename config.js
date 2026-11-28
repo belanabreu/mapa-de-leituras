@@ -5,5 +5,6 @@
 // NUNCA coloque aqui a chave "secret" ou "service_role".
 window.MAPA_CONFIG = {
   supabaseUrl: 'https://fzuqgsssgsvrsmdeurmc.supabase.co',  // ex.: https://abcdefgh.supabase.co
-  supabaseKey: 'sb_publishable_8A7aTCSUULPL3-KUxQo-uA_0zThn99r'   // ex.: sb_publishable_... ou eyJhbGciOi...
+  supabaseKey: 'sb_publishable_8A7aTCSUULPL3-KUxQo-uA_0zThn99r',  // ex.: sb_publishable_... ou eyJhbGciOi...
+  googleBooksKey: ''   // opcional: chave do Google Livros, se a busca de capas no Google falhar com frequência
 };
